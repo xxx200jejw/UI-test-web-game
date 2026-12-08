@@ -1,14 +1,12 @@
-# 2048 UI tests
+# 2048 UI testing
 
-Run from the root of this fork in a GitHub Codespace:
+`tests/game.spec.js` contains the four tests provided in section 12 of the assignment handout. The original game files are unchanged.
 
-```bash
+```sh
 npm install
 npx playwright install --with-deps chromium
-npm test
-npm run report
+npx playwright test
+npx playwright show-report
 ```
 
-All 15 Chromium cases are in `tests/game.spec.js`. For only the four assignment cases, run `npx playwright test -g 'TC0[1-4]'`. Keep the original game unchanged. Failing checks reproduce gameplay bugs. The opening-board screenshot is saved in `test-results/`.
-
-Optional logic-only check: `node tests/node-fallback.cjs script.js index.html`. This does not launch a browser.
+The GitHub Actions workflow runs the same four tests and uploads the Playwright HTML report and screenshots. Its separate browser evidence step is for the exercise's bug-hunting section; it adds no tests to the Playwright suite.

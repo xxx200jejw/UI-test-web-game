@@ -12,17 +12,74 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - run: npm install
-      - name: Run the four assignment tests in Chromium
-        run: npx playwright test -g 'TC0[1-4]'
-      - name: Run all 15 tests in Chromium
-        run: npm test -- --reporter=list,github,html
+      - name: Install Playwright
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p evidence
+          npm install 2>&1 | tee evidence/playwright-install.txt
+          npx playwright --version | tee -a evidence/playwright-install.txt
+      - name: Run the four tests from the assignment PDF
+        shell: bash
+        run: |
+          set -o pipefail
+          npx playwright test --reporter=list,github,html 2>&1 | tee evidence/playwright-results.txt
+      - name: Capture browser evidence for the assignment
+        if: always()
+        shell: bash
+        run: |
+          python3 -m http.server 4173 --bind 0.0.0.0 >/tmp/2048-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          for i in {1..20}; do curl -fsS http://127.0.0.1:4173/ >/dev/null 2>&1 && break; sleep 1; done
+          node <<'JS'
+          const { chromium } = require('@playwright/test');
+          (async () => {
+            const browser = await chromium.launch();
+            try {
+              const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+              await page.goto('http://127.0.0.1:4173/');
+              const cells = page.locator('.grid div');
+              const snapshot = async () => ({cells: await cells.allTextContents(), score: await page.locator('#score').textContent()});
+              console.log('Initial board:', JSON.stringify(await snapshot()));
+              await page.screenshot({path:'evidence/game.png'});
+              for (const [key,index] of [['ArrowLeft',0],['ArrowRight',3],['ArrowUp',0],['ArrowDown',12]]) {
+                await page.goto('http://127.0.0.1:4173/');
+                await cells.evaluateAll(ns=>{ns.forEach(n=>n.textContent='0');ns[5].textContent='8';});
+                await page.keyboard.press(key);
+                const row = await snapshot();
+                const expected = {ArrowLeft:4,ArrowRight:7,ArrowUp:1,ArrowDown:13}[key] ?? index;
+                console.log(key+' target cell '+(expected+1)+': '+row.cells[expected]);
+              }
+              await page.reload();
+              console.log('Reload:', JSON.stringify(await snapshot()));
+              await cells.evaluateAll(ns=>{
+                [0,4,8,16,4,16,32,64,16,32,64,128,32,64,128,256].forEach((v,i)=>ns[i].textContent=v);
+              });
+              await page.screenshot({path:'evidence/bug-001-before.png'});
+              await page.evaluate(()=>{Math.random=()=>3.5/16;});
+              page.once('dialog', async dialog => {
+                console.log('BUG-001 actual dialog: '+dialog.message());
+                await dialog.accept();
+              });
+              await page.keyboard.press('ArrowLeft');
+              const before = await snapshot();
+              console.log('BUG-001 after Left:', JSON.stringify(before));
+              await page.keyboard.press('ArrowUp');
+              console.log('BUG-001 after Up:', JSON.stringify(await snapshot()));
+              await page.screenshot({path:'evidence/bug-001-after.png'});
+              await page.goto('http://127.0.0.1:4173/playwright-report/');
+              await page.getByText('Mäng avaneb korrektselt', {exact:false}).first().waitFor({timeout:8000});
+              await page.screenshot({path:'evidence/html-report.png',fullPage:true});
+            } finally { await browser.close(); }
+          })().catch(error=>{console.error(error);process.exitCode=1;});
+          JS
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: playwright-evidence
+          name: assignment-playwright-evidence
           path: |
+            evidence/
             playwright-report/
             test-results/
-            package-lock.json
           if-no-files-found: warn
