@@ -8,12 +8,15 @@ permissions:
 jobs:
   chromium:
     runs-on: ubuntu-latest
+    container: mcr.microsoft.com/playwright:v1.57.0-noble
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - run: npm install
-      - run: npx playwright install --with-deps chromium
-      - run: npm test
+      - name: Run the four assignment tests in Chromium
+        run: npx playwright test -g 'TC0[1-4]'
+      - name: Run all 15 tests in Chromium
+        run: npm test
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -21,4 +24,5 @@ jobs:
           path: |
             playwright-report/
             test-results/
+            package-lock.json
           if-no-files-found: warn
